@@ -31,6 +31,27 @@ def clipboard(contents: str) -> None:
     raise ValueError("Буфер обмена недоступен. F6 сохраняет Markdown в файл.")
 
 
+def clipboard_paths() -> str:
+    commands = []
+    formats = ["text/uri-list", "x-special/gnome-copied-files", "text/plain;charset=utf-8", "text/plain"]
+    if os.getenv("WAYLAND_DISPLAY"):
+        commands.extend(["wl-paste", "--type", fmt] for fmt in formats)
+    if os.getenv("DISPLAY"):
+        commands.extend(["xclip", "-selection", "clipboard", "-o", "-t", fmt] for fmt in [*formats, "UTF8_STRING"])
+        commands.append(["xsel", "--clipboard", "--output"])
+    if sys.platform == "darwin":
+        commands.append(["pbpaste"])
+    for command in commands:
+        if shutil.which(command[0]):
+            try:
+                result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=1)
+            except subprocess.TimeoutExpired:
+                continue
+            if result.returncode == 0 and result.stdout.strip():
+                return result.stdout.decode("utf-8-sig")
+    raise ValueError("В буфере нет списка файлов. Вставьте пути через терминал.")
+
+
 def paint_term():
     if curses.has_colors():
         curses.start_color()
@@ -158,6 +179,8 @@ class Screen:
             if depth != self.depth:
                 self.depth = depth
                 self.rebuild()
+        elif action == "paste":
+            self.add(dropped_files(clipboard_paths(), self.folder))
         elif action == "quit":
             self.running = False
         elif action == "refresh":
@@ -269,11 +292,12 @@ class Screen:
             self.label(0, 15, shorten(str(self.project.root), w - 16), w - 16, curses.A_DIM)
             x = 1
             for action, label in [("-", "[-]"), (None, f" Глубина {self.depth} "), ("+", "[+]"),
-                                  ("copy", " F5 Копия "), ("save", " F6 Файл "), ("quit", " F10 Выход ")]:
+                                  ("paste", " F4 Вставка "), ("copy", " F5 Копия "),
+                                  ("save", " F6 Файл "), ("quit", " F10 Выход ")]:
                 self.label(2, x, label, w - x, curses.A_REVERSE if action else curses.A_BOLD)
                 if action:
                     self.buttons.append((x, x + len(label), action))
-                x += len(label) + int(action in ("+", "copy", "save"))
+                x += len(label) + int(action in ("+", "paste", "copy", "save"))
             if w >= 72:
                 left = max(28, w * 2 // 5)
                 self.pane(0, 0, 4, left, h - 7)
@@ -371,8 +395,9 @@ class Screen:
                 self.submit()
             else:
                 self.activate()
-        elif self.mode == "drop" and not self.buffer and ch in ("+", "-", curses.KEY_F2, curses.KEY_F5, curses.KEY_F6):
-            actions = {curses.KEY_F2: "refresh", curses.KEY_F5: "copy", curses.KEY_F6: "save"}
+        elif self.mode == "drop" and not self.buffer and ch in ("+", "-", "\x16", curses.KEY_F2, curses.KEY_F4, curses.KEY_F5, curses.KEY_F6):
+            actions = {curses.KEY_F2: "refresh", curses.KEY_F4: "paste", "\x16": "paste",
+                       curses.KEY_F5: "copy", curses.KEY_F6: "save"}
             self.action(actions.get(ch, ch))
         elif ch == "\t" and self.mode == "drop":
             self.focus = 1 - self.focus

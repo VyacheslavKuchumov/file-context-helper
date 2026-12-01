@@ -50,13 +50,22 @@ def dropped_files(raw: str, folder: Path) -> list[Path]:
     raw = raw.strip()
     if not raw:
         raise ValueError("Укажите путь к файлу")
-    # Some terminals deliver one raw path with spaces, others use shell quoting.
-    if "\n" not in raw and local_file(raw, folder).is_file():
-        return [local_file(raw, folder)]
-    parts = shlex.split(raw)
-    if not parts:
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    # File managers use URI lists and sometimes prefix them with "copy" or "cut".
+    if any(line.startswith("file://") for line in lines):
+        if lines[0] in ("copy", "cut"):
+            lines = lines[1:]
+        lines = [line for line in lines if not line.startswith("#")]
+    paths = []
+    for line in lines:
+        single = local_file(line, folder)
+        if single.is_file():
+            paths.append(single)
+        else:
+            paths.extend(local_file(part, folder) for part in shlex.split(line))
+    if not paths:
         raise ValueError("Укажите путь к файлу")
-    return [local_file(p, folder) for p in parts]
+    return list(dict.fromkeys(paths))
 
 
 @dataclass(frozen=True)

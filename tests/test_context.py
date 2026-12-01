@@ -88,6 +88,8 @@ object Main:
         for raw in (str(a), f"'{a}'", a.as_uri(), str(a).replace(" ", "\\ ")):
             self.assertEqual(dropped_files(raw, self.root), [a])
         self.assertEqual(dropped_files(f"'{a}' '{b}'", self.root), [a, b])
+        self.assertEqual(dropped_files(f"{a}\r\n{b}", self.root), [a, b])
+        self.assertEqual(dropped_files(f"copy\n{a.as_uri()}\n{b.as_uri()}\n{a.as_uri()}", self.root), [a, b])
         md = self.project.markdown(self.project.context([a, b], 2))
         self.assertIn(f"{tick * 5}markdown\n{tick * 4}\ntext\n{tick * 5}\n", md)
         self.assertIn(f"Привет\n\n{tick * 3}", md)
