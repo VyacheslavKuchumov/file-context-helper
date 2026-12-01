@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .project import Project, local_file, project_root
+from .project import Project, local_file, selection_root
 
 
 def main() -> int:
@@ -24,9 +24,7 @@ def main() -> int:
     try:
         folder = (args.root or Path.cwd()).expanduser().resolve()
         files = [local_file(s, folder) for s in args.files]
-        start = files[0].parent if files else folder
-        fallback = folder if start.is_relative_to(folder) else start
-        project = Project(folder if args.root else project_root(start, fallback))
+        project = Project(folder if args.root else selection_root(files, folder))
         for path in files:
             project.check_file(path)
         if batch:

@@ -23,6 +23,16 @@ def project_root(start: Path, fallback: Path) -> Path:
     return fallback
 
 
+def selection_root(files: list[Path], folder: Path) -> Path:
+    start = Path(os.path.commonpath([p.parent for p in files])) if files else folder
+    if files and start == start.parent:
+        raise ValueError("У файлов нет общего каталога проекта. Укажите --root DIR.")
+    fallback = start
+    if start.is_relative_to(folder) and folder not in (Path.home(), Path(folder.anchor)):
+        fallback = folder
+    return project_root(start, fallback)
+
+
 def visible(path: Path) -> bool:
     return not path.name.startswith(".") and not path.is_symlink()
 

@@ -9,7 +9,7 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
-from .project import IGNORE_DIRS, Project, Snapshot, dropped_files, project_root, visible
+from .project import IGNORE_DIRS, Project, Snapshot, dropped_files, selection_root, visible
 
 
 def clipboard(contents: str) -> None:
@@ -139,9 +139,10 @@ class Screen:
 
     def add(self, paths):
         project = self.project
-        if not self.fixed_root and not self.seeds and not paths[0].is_relative_to(project.root):
-            start = paths[0].parent
-            project = Project(project_root(start, start))
+        if not self.fixed_root and not self.seeds:
+            root = selection_root(paths, project.root)
+            if root != project.root:
+                project = Project(root)
         for path in paths:
             project.check_file(path)
         if project is not self.project:

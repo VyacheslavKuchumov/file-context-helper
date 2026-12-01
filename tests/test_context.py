@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from file_context.project import Project, dropped_files
+from file_context.project import Project, dropped_files, selection_root
 from file_context.scala import ScalaIndex
 
 CLI = Path(__file__).resolve().parents[1] / "file-context"
@@ -123,6 +123,14 @@ object Main:
         self.assertEqual(snapshot.reached, 1)
         self.assertEqual(snapshot.byte_count, len(snapshot.markdown.encode("utf-8")))
         self.assertEqual(snapshot.estimated_tokens, (snapshot.byte_count + 3) // 4)
+
+    def test_auto_root_for_drops_across_modules(self):
+        a = self.put("nested/module-a/src/A.scala", "class A")
+        b = self.put("nested/module-b/src/B.scala", "class B")
+        self.put("nested/build.sbt", "")
+        self.put("nested/module-a/build.sbt", "")
+        self.assertEqual(selection_root([a, b], self.root), self.root / "nested")
+        self.assertEqual(selection_root([a], self.root), self.root / "nested/module-a")
 
 
 if __name__ == "__main__":
