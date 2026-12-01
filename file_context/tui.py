@@ -9,7 +9,7 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
-from .project import IGNORE_DIRS, Entry, Project, dropped_files, project_root, visible
+from .project import IGNORE_DIRS, Project, Snapshot, dropped_files, project_root, visible
 
 
 def clipboard(contents: str) -> None:
@@ -80,7 +80,7 @@ class Screen:
         self.folder = project.root
         self.worker = worker
         self.job: Future | None = None
-        self.entries: list[Entry] = []
+        self.snapshot: Snapshot | None = None
         self.rows: list[Path] = []
         self.focus = 0
         self.cursor = [0, 0]
@@ -98,6 +98,10 @@ class Screen:
         self.load_folder()
         self.rebuild()
 
+    @property
+    def entries(self):
+        return self.snapshot.entries if self.snapshot else []
+
     def load_folder(self):
         children = [p for p in self.folder.iterdir() if visible(p)
                     and (p.is_file() or p.is_dir() and p.name not in IGNORE_DIRS)]
@@ -108,16 +112,16 @@ class Screen:
     def rebuild(self):
         if self.job:
             self.job.cancel()
-        self.entries = []
+        self.snapshot = None
         self.cursor[1] = self.offset[1] = 0
-        self.job = self.worker.submit(self.project.context, list(self.seeds), self.depth) if self.seeds else None
+        self.job = self.worker.submit(self.project.snapshot, list(self.seeds), self.depth) if self.seeds else None
         self.dirty = True
 
     def tick(self):
         if self.job and self.job.done():
             job, self.job = self.job, None
             try:
-                self.entries = job.result()
+                self.snapshot = job.result()
                 if self.project.index and self.project.index.skipped:
                     self.status = f"Пропущено нечитаемых Scala-файлов: {len(self.project.index.skipped)}"
             except (OSError, ValueError) as exc:
@@ -193,7 +197,7 @@ class Screen:
             if not self.entries:
                 self.status = "Дождитесь индекса" if self.job else "Выберите файл"
             elif action == "copy":
-                clipboard(self.project.markdown(self.entries))
+                clipboard(self.snapshot.markdown)
                 self.status = f"Скопировано файлов: {len(self.entries)}"
             else:
                 self.mode, self.buffer = "save", ""
@@ -203,9 +207,8 @@ class Screen:
         self.last_input = 0.
         if self.mode == "save":
             target = self.project.root / Path(self.buffer.strip() or "context.md").expanduser()
-            contents = self.project.markdown(self.entries)
             with target.open("x", encoding="utf-8") as stream:
-                stream.write(contents)
+                stream.write(self.snapshot.markdown)
             self.status = f"Сохранено: {target}"
             self.mode, self.buffer = "drop", ""
         elif self.buffer.strip():
@@ -281,6 +284,22 @@ class Screen:
                 attr |= curses.A_REVERSE
             self.label(start + i - offset, x + 2, label.ljust(w - 4), w - 4, attr)
 
+    def metrics(self, width):
+        selected = len(self.seeds)
+        if self.job:
+            return f"Собираю контекст…   Выбрано {selected}   Лимит глубины {self.depth}"
+        snap = self.snapshot
+        if not snap and selected:
+            return f"Контекст недоступен   Выбрано {selected}"
+        reached = snap.reached if snap else 0
+        tokens = snap.estimated_tokens if snap else 0
+        deps = len(self.entries) - selected
+        if width < 72:
+            return f"≈{tokens} ток. · {selected}+{deps} ф. · глуб. {reached}/{self.depth}"
+        size = snap.byte_count if snap else 0
+        return (f"≈{tokens:,} токенов   Выбрано {selected} + {deps} завис.   "
+                f"Глубина {reached}/{self.depth}   {size:,} Б").replace(",", " ")
+
     def draw(self):
         self.win.erase()
         h, w = self.win.getmaxyx()
@@ -300,12 +319,13 @@ class Screen:
                 x += len(label) + int(action in ("+", "paste", "copy", "save"))
             if w >= 72:
                 left = max(28, w * 2 // 5)
-                self.pane(0, 0, 4, left, h - 7)
-                self.pane(1, left, 4, w - left, h - 7)
+                self.pane(0, 0, 4, left, h - 8)
+                self.pane(1, left, 4, w - left, h - 8)
             else:
-                self.pane(self.focus, 0, 4, w, h - 7)
+                self.pane(self.focus, 0, 4, w, h - 8)
+            self.label(h - 4, 1, self.metrics(w), w - 2, curses.color_pair(2) | curses.A_BOLD)
             label = "Сохранить › " if self.mode == "save" else "Путь › "
-            hint = "context.md" if self.mode == "save" else "перетащите файл сюда"
+            hint = "context.md" if self.mode == "save" else "перетащите файлы сюда"
             self.label(h - 3, 1, label, len(label), curses.color_pair(1) | curses.A_BOLD)
             self.label(h - 3, 1 + len(label), shorten(self.buffer or hint, w - len(label) - 2),
                        w - len(label) - 2, curses.A_NORMAL if self.buffer else curses.A_DIM)

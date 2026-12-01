@@ -75,12 +75,25 @@ class Entry:
     parent: Path | None
 
 
+@dataclass(frozen=True)
+class Snapshot:
+    entries: list[Entry]
+    markdown: str
+    byte_count: int
+    reached: int
+
+    @property
+    def estimated_tokens(self) -> int:
+        return (self.byte_count + 3) // 4
+
+
 class Project:
     def __init__(self, root: Path):
         self.root = root.resolve()
         if not self.root.is_dir():
             raise ValueError(f"Каталог проекта не найден: {root}")
         self.index: ScalaIndex | None = None
+        self.blocks: dict[Path, str] = {}
 
     def check_file(self, path: Path) -> None:
         if not path.is_relative_to(self.root):
@@ -111,21 +124,28 @@ class Project:
         return result
 
     def markdown(self, entries: list[Entry]) -> str:
-        blocks = []
-        for entry in entries:
-            path = entry.path
-            self.check_file(path.resolve())
-            try:
-                content = path.read_text(encoding="utf-8-sig")
-            except UnicodeDecodeError as exc:
-                raise ValueError(f"Требуется текст в UTF-8: {path.name}") from exc
-            tick = chr(96)
-            runs = re.finditer(r"\x60{3,}", content)
-            width = max((m.end() - m.start() for m in runs), default=2) + 1
-            fence = tick * width
-            suffix = path.suffix.lower()
-            lang = LANGUAGES.get(suffix, suffix[1:] if suffix[1:].isalnum() else "")
-            name = path.relative_to(self.root).as_posix()
-            newline = "" if content.endswith("\n") else "\n"
-            blocks.append(f"## {name}\n\n{fence}{lang}\n{content}{newline}{fence}\n")
-        return "\n".join(blocks)
+        # Retain only the current selection so a long browsing session stays bounded.
+        self.blocks = {e.path: self.blocks[e.path] if e.path in self.blocks else self.block(e.path)
+                       for e in entries}
+        return "\n".join(self.blocks.values())
+
+    def block(self, path: Path) -> str:
+        self.check_file(path.resolve())
+        try:
+            content = path.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"Требуется текст в UTF-8: {path.name}") from exc
+        runs = re.finditer(r"\x60{3,}", content)
+        width = max((m.end() - m.start() for m in runs), default=2) + 1
+        fence = chr(96) * width
+        suffix = path.suffix.lower()
+        lang = LANGUAGES.get(suffix, suffix[1:] if suffix[1:].isalnum() else "")
+        name = path.relative_to(self.root).as_posix()
+        newline = "" if content.endswith("\n") else "\n"
+        return f"## {name}\n\n{fence}{lang}\n{content}{newline}{fence}\n"
+
+    def snapshot(self, paths: list[Path], depth: int) -> Snapshot:
+        entries = self.context(paths, depth)
+        markdown = self.markdown(entries)
+        return Snapshot(entries, markdown, len(markdown.encode("utf-8")),
+                        max((e.depth for e in entries), default=0))

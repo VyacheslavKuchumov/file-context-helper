@@ -114,6 +114,16 @@ object Main:
             self.assertFalse(result.stdout)
             self.assertNotIn(b"Traceback", result.stderr)
 
+    def test_stats_cover_exact_export_and_actual_depth(self):
+        a = self.put("Main.scala", "package app\nobject Main { val b: B = ??? }")
+        self.put("B.scala", "package app\ntrait B")
+        b = self.put("agenda.txt", "Прочти этот файл")
+        snapshot = self.project.snapshot([a, b], 4)
+        self.assertEqual(len(snapshot.entries), 3)
+        self.assertEqual(snapshot.reached, 1)
+        self.assertEqual(snapshot.byte_count, len(snapshot.markdown.encode("utf-8")))
+        self.assertEqual(snapshot.estimated_tokens, (snapshot.byte_count + 3) // 4)
+
 
 if __name__ == "__main__":
     unittest.main()
