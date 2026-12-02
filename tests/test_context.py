@@ -85,9 +85,13 @@ object Main:
         tick = chr(96)
         a = self.put("путь с пробелами.md", tick * 4 + "\ntext")
         b = self.put("b.txt", "Привет\n\n")
-        for raw in (str(a), f"'{a}'", a.as_uri(), str(a).replace(" ", "\\ ")):
+        variants = [str(a), f"'{a}'", a.as_uri(), f'"{a}"']
+        if os.name != "nt":
+            variants.append(str(a).replace(" ", "\\ "))
+        for raw in variants:
             self.assertEqual(dropped_files(raw, self.root), [a])
         self.assertEqual(dropped_files(f"'{a}' '{b}'", self.root), [a, b])
+        self.assertEqual(dropped_files(f'"{a}" "{b}"', self.root), [a, b])
         self.assertEqual(dropped_files(f"{a}\r\n{b}", self.root), [a, b])
         self.assertEqual(dropped_files(f"copy\n{a.as_uri()}\n{b.as_uri()}\n{a.as_uri()}", self.root), [a, b])
         md = self.project.markdown(self.project.context([a, b], 2))
@@ -102,6 +106,12 @@ object Main:
         p = subprocess.run(cmd, capture_output=True, text=True, cwd=self.root)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("## lib/Model.scala", p.stdout)
+        module = subprocess.run(
+            [sys.executable, "-m", "file_context", "--stdout", str(a)],
+            capture_output=True, text=True, cwd=CLI.parent,
+        )
+        self.assertEqual(module.returncode, 0, module.stderr)
+        self.assertEqual(module.stdout, p.stdout)
         output = self.root / "context.md"
         cmd = [sys.executable, os.fspath(CLI), "--root", str(self.root), "-o", str(output), "src/Main.scala"]
         self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 0)

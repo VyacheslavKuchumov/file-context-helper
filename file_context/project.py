@@ -6,7 +6,8 @@ import shlex
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from .scala import ScalaIndex
 
@@ -52,7 +53,7 @@ def local_file(raw: str, folder: Path) -> Path:
         uri = urlsplit(raw)
         if uri.netloc not in ("", "localhost"):
             raise ValueError(f"Ожидался локальный файл: {raw}")
-        raw = unquote(uri.path)
+        raw = url2pathname(uri.path)
     return (folder / Path(raw).expanduser()).resolve()
 
 
@@ -72,7 +73,12 @@ def dropped_files(raw: str, folder: Path) -> list[Path]:
         if single.is_file():
             paths.append(single)
         else:
-            paths.extend(local_file(part, folder) for part in shlex.split(line))
+            lexer = shlex.shlex(line, posix=True)
+            lexer.whitespace_split = True
+            lexer.commenters = ""
+            if os.name == "nt":
+                lexer.escape = ""
+            paths.extend(local_file(part, folder) for part in lexer)
     if not paths:
         raise ValueError("Укажите путь к файлу")
     return list(dict.fromkeys(paths))

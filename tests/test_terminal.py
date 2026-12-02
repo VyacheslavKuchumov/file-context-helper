@@ -1,6 +1,11 @@
 """Exercise the actual ncurses entry point in an xterm-compatible PTY."""
 
 import os
+import unittest
+
+if os.name != "posix":
+    raise unittest.SkipTest("The terminal integration test requires a POSIX PTY")
+
 import pty
 import select
 import struct
@@ -8,7 +13,6 @@ import subprocess
 import tempfile
 import termios
 import time
-import unittest
 from fcntl import ioctl
 from pathlib import Path
 

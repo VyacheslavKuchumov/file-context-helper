@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Collect chat-ready file context from a Scala project in the terminal"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = ["windows-curses; sys_platform == 'win32'"]
 
 [project.scripts]
 file-context = "file_context.cli:main"

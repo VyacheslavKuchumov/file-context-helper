@@ -12,7 +12,26 @@ from pathlib import Path
 from .project import IGNORE_DIRS, Project, Snapshot, dropped_files, selection_root, visible
 
 
+def windows_clipboard(script: str, contents: str = "") -> str:
+    command = [
+        "powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command",
+        "$ErrorActionPreference = 'Stop'; "
+        "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+        + script,
+    ]
+    try:
+        result = subprocess.run(command, input=contents.encode("utf-8"), capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError("Буфер обмена Windows недоступен.") from exc
+    if result.returncode:
+        raise ValueError("Не удалось обратиться к буферу обмена Windows.")
+    return result.stdout.decode("utf-8")
+
+
 def clipboard(contents: str) -> None:
+    if sys.platform == "win32":
+        windows_clipboard("Set-Clipboard -Value ([Console]::In.ReadToEnd())", contents)
+        return
     options = [
         (sys.platform == "darwin", ["pbcopy"]),
         (os.getenv("WAYLAND_DISPLAY"), ["wl-copy"]),
@@ -32,6 +51,12 @@ def clipboard(contents: str) -> None:
 
 
 def clipboard_paths() -> str:
+    if sys.platform == "win32":
+        return windows_clipboard(
+            "$files = Get-Clipboard -Format FileDropList; "
+            "if ($files) { $files | ForEach-Object { [Console]::WriteLine($_.FullName) } } "
+            "else { [Console]::Write((Get-Clipboard -Raw)) }"
+        )
     commands = []
     formats = ["text/uri-list", "x-special/gnome-copied-files", "text/plain;charset=utf-8", "text/plain"]
     if os.getenv("WAYLAND_DISPLAY"):
@@ -438,12 +463,14 @@ def run(project, files, depth, fixed_root):
             curses.curs_set(0)
         except curses.error:
             pass
-        curses.set_escdelay(30)
+        if hasattr(curses, "set_escdelay"):
+            curses.set_escdelay(30)
         curses.mouseinterval(0)
         curses.mousemask(curses.ALL_MOUSE_EVENTS)
         win.timeout(80)
-        sys.stdout.write("\x1b[?2004h")
-        sys.stdout.flush()
+        if sys.platform != "win32":
+            sys.stdout.write("\x1b[?2004h")
+            sys.stdout.flush()
         try:
             with ThreadPoolExecutor(max_workers=1) as worker:
                 app = Screen(win, project, files, depth, fixed_root, worker)
@@ -462,7 +489,8 @@ def run(project, files, depth, fixed_root):
                     except (OSError, ValueError) as exc:
                         app.status, app.dirty = str(exc), True
         finally:
-            sys.stdout.write("\x1b[?2004l")
-            sys.stdout.flush()
+            if sys.platform != "win32":
+                sys.stdout.write("\x1b[?2004l")
+                sys.stdout.flush()
 
     curses.wrapper(session)

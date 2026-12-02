@@ -33,9 +33,14 @@ def main() -> int:
                 with args.output.expanduser().open("x", encoding="utf-8") as stream:
                     stream.write(contents)
             else:
+                if sys.platform == "win32" and not sys.stdout.isatty():
+                    sys.stdout.reconfigure(encoding="utf-8")
                 sys.stdout.write(contents)
         else:
-            import curses
+            try:
+                import curses
+            except ImportError as exc:
+                raise ValueError("Для интерфейса нужен curses. На Windows установите пакет через py -m pip install .") from exc
             from .tui import run
             try:
                 run(project, files, args.depth, fixed_root=bool(args.root))
