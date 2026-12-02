@@ -20,8 +20,16 @@
 
 ```powershell
 py -m pip install .
-py -m file_context --root "C:\Projects\my-app" --depth 2
+.\file-context.cmd --root "C:\Projects\my-app" --depth 2
 ```
+
+Из другой папки укажите полный путь к скрипту. Например, в PowerShell:
+
+```powershell
+& "D:\My Tools\file-context-helper\file-context.cmd" --depth 2
+```
+
+Без `--root` утилита начинает поиск из текущего каталога. Относительный путь для `-o` также отсчитывается от текущего каталога.
 
 Чтобы добавить файлы из Проводника, выделите их, нажмите Ctrl+C и затем F4 в утилите. F5 копирует Markdown в системный буфер обмена.
 
